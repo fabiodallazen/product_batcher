@@ -1,0 +1,14 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rss version='2.0'>
+  <channel>
+    <item>
+      <g:id>2001</g:id>
+      <!-- Missing description, price, title -->
+    </item>
+    <item>
+      <g:id>2002</g:id>
+      <g:price>29.99</g:price>
+      <!-- Missing description and title -->
+    </item>
+  </channel>
+</rss>
