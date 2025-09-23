@@ -151,9 +151,9 @@ Each batch is a JSON array:
 │   │   ├── batcher.rb        # Handles JSON batching
 │   │   ├── processor.rb      # Orchestrates parsing and sending
 │   │   └── xml_parser.rb     # Streams and parses XML items
-├── spec                     # RSpec tests
+├── spec                      # RSpec tests
 ├── bin
-│   └── run_processor.rb      # Example entry point for processing
+│   └── assignment.rb         # Entry point for processing
 ├── Gemfile
 └── README.md
 ```
