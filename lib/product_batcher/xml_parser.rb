@@ -5,23 +5,36 @@ require 'nokogiri'
 module ProductBatcher
   # Streams XML <item> nodes from a feed and yields normalized product hashes.
   #
-  # Uses Nokogiri::XML::Reader to parse XML efficiently without loading the
-  # entire document into memory.
+  # Uses Nokogiri::XML::Reader for memory-efficient streaming parsing.
   #
-  # Each product hash contains:
-  #   - :id          (from <g:id> or <id>)
-  #   - :title       (from <title>)
-  #   - :description (from <description>)
+  # Each product hash contains at least:
+  #   - :id
+  #   - :title
+  #   - :description
+  # Additional fields can be added via `fields_to_extract`.
+  #
+  # Example:
+  #   fields_to_extract = {
+  #     brand: ['.//g:brand', './/brand'],
+  #     price: ['.//g:price']
+  #   }
+  #   parser = XmlParser.new('feed.xml', fields_to_extract: fields_to_extract)
   class XmlParser
     GOOGLE_NS = 'http://base.google.com/ns/1.0'
+    DEFAULT_FIELDS = {
+      id: ['.//g:id', './/id'],
+      title: ['.//title'],
+      description: ['.//description']
+    }.freeze
 
-    # Initializes the parser with a file path to the XML feed
     # @param file_path [String] path to XML feed
-    def initialize(file_path)
+    # @param fields_to_extract [Hash] optional hash defining additional fields and XPaths
+    def initialize(file_path, fields_to_extract: {})
       @file_path = file_path
+      @fields = DEFAULT_FIELDS.merge(fields_to_extract)
     end
 
-    # Iterates over each product in the XML feed and yields a normalized hash
+    # Iterates over each <item> in the XML feed and yields a normalized hash
     #
     # Uses streaming parsing to handle large XML files efficiently.
     #
@@ -39,36 +52,38 @@ module ProductBatcher
 
     private
 
-    # Returns true if the current node is an <item> element
     def item_node?(node)
       node.node_type == Nokogiri::XML::Reader::TYPE_ELEMENT && node.name == 'item'
     end
 
-    # Parses a single <item> node into a normalized hash
-    # @param xml [String] XML content of the item node
-    # @return [Hash, nil] product hash or nil if parsing fails
     def parse_item(xml)
-      doc = Nokogiri::XML(xml)
-      {
-        id: extract_id(doc),
-        title: extract_text(doc, './/title'),
-        description: extract_text(doc, './/description')
-      }
+      # ensure valid UTF-8 encoding to avoid parse errors
+      doc = Nokogiri::XML(xml.encode('UTF-8', invalid: :replace, undef: :replace, replace: ''))
+      @fields.transform_values do |xpaths|
+        extract_first_matching(doc, xpaths)
+      end
     rescue StandardError => e
       warn "XmlParser: failed to parse item: #{e.class}: #{e.message}"
       nil
     end
 
-    # Extracts the product ID, preferring <g:id> with Google namespace
-    def extract_id(doc)
-      node = doc.at_xpath('.//g:id', 'g' => GOOGLE_NS) || doc.at_xpath('.//id')
-      node&.text.to_s.strip
+    # Returns the first matching non-empty text from the provided XPaths
+    # Returns '' if none found
+    def extract_first_matching(doc, xpaths)
+      xpaths.each do |xpath|
+        text = xpath_lookup(doc, xpath)&.text.to_s.strip
+        return text unless text.empty?
+      end
+      ''
     end
 
-    # Extracts text content from the given XPath
-    def extract_text(doc, xpath)
-      node = doc.at_xpath(xpath)
-      node&.text.to_s.strip
+    # Handles Google namespace automatically if XPath contains 'g:'
+    def xpath_lookup(doc, xpath)
+      if xpath.include?('g:')
+        doc.at_xpath(xpath, 'g' => GOOGLE_NS)
+      else
+        doc.at_xpath(xpath)
+      end
     end
   end
 end
