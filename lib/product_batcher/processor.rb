@@ -5,41 +5,50 @@ require_relative 'batcher'
 require_relative '../../external_service'
 
 module ProductBatcher
-  # Orchestrates parsing, batching, and sending products to the external service.
+  # Processor orchestrates parsing, batching, and sending products to an external service.
   #
-  # This class coordinates the full pipeline:
-  #   1. Parsing an XML feed using XmlParser.
-  #   2. Adding products to the Batcher, which handles batch size limits.
-  #   3. Sending JSON batches to the ExternalService.
-  #
-  # Batching is done automatically based on byte size. The Processor ensures that
-  # any remaining items (less than a full batch) are flushed at the end.
+  # Streaming design: products are proc essed one by one, batches are emitted
+  # whenever the batcher exceeds the maximum size.
   class Processor
-    # Initializes the Processor with the XML feed file
-    # @param feed_file [String] path to the XML feed
-    def initialize(feed_file)
+    # Initializes the processor.
+    #
+    # @param feed_file [String] path to XML feed
+    # @param batcher [Batcher] optional batcher (for dependency injection)
+    # @param service [ExternalService] optional service (for dependency injection)
+    def initialize(feed_file, batcher: Batcher.new, service: ExternalService.new)
       @parser = XmlParser.new(feed_file)
-      @batcher = Batcher.new
-      @service = ExternalService.new
+      @batcher = batcher
+      @service = service
     end
 
-    # Executes the full processing pipeline
-    #
-    # Iterates over each product in the feed, adds it to the batcher,
-    # and sends batches to the external service whenever a batch is full.
-    # After processing all products, it flushes any remaining items.
-    #
-    # Any unexpected errors are logged and terminate the program.
+    # Executes the processing pipeline: iterates products and flushes remaining items.
     def run
-      @parser.each_product do |product|
-        @batcher.add(product) { |batch_json| @service.call(batch_json) }
-      end
-
-      # Flush remaining items that didn't fill a full batch
-      @batcher.flush { |batch_json| @service.call(batch_json) }
+      @parser.each_product { |product| process_product(product) }
+      flush_remaining
     rescue StandardError => e
       warn "Processor: Error #{e.class}: #{e.message}"
       exit(1)
+    end
+
+    private
+
+    # Add a product to the batcher and send batch if needed.
+    #
+    # @param product [Hash]
+    def process_product(product)
+      @batcher.add(product) { |batch_json| send_batch(batch_json) }
+    end
+
+    # Flush remaining items in the batcher.
+    def flush_remaining
+      @batcher.flush { |batch_json| send_batch(batch_json) }
+    end
+
+    # Sends a batch to the external service.
+    #
+    # @param batch_json [String]
+    def send_batch(batch_json)
+      @service.call(batch_json)
     end
   end
 end
